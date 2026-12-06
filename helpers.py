@@ -1,79 +1,146 @@
-unique_id = None
+from urllib.parse import urlparse, parse_qs
+
+
 def youtube_id(url):
-    if  "watch?v=" in url :
-        a = url.split("v=")
-        unique_id = a[-1]
-        if len(unique_id) ==11:
-            return unique_id
-        else:
-         return None
-    elif "youtu.be/" in url or "/shorts/" in url:
-        b = url.split("/")
-        unique_id = b[-1]
-        if len(unique_id) == 11:
-            return unique_id
-        else:
-         return None
-    else:
-     return None
+    if not url:
+        return None
+
+    try:
+        parsed = urlparse(url.strip())
+        host = parsed.netloc.lower().replace("www.", "")
+        video_id = None
+
+        if host in ("youtube.com", "m.youtube.com", "youtube-nocookie.com"):
+            if parsed.path == "/watch":
+                video_id = parse_qs(parsed.query).get("v", [None])[0]
+
+            elif parsed.path.startswith("/shorts/"):
+                video_id = parsed.path.split("/shorts/")[1].split("/")[0]
+
+            elif parsed.path.startswith("/embed/"):
+                video_id = parsed.path.split("/embed/")[1].split("/")[0]
+
+        elif host == "youtu.be":
+            video_id = parsed.path.strip("/").split("/")[0]
+
+        if video_id and len(video_id) == 11:
+            return video_id
+
+        return None
+
+    except Exception:
+        return None
 
 
 
-def validate_quiz(questions,problem):
-   good_questions = []
-   problems = []
-   for i , question in enumerate(questions , start=1):
-      options = question["options"]
-      correct_idx = question["correct_index"]
-      unique_options = {opt.strip().lower() for opt in options}
-   if len(options) != 4:
-          problems.append(f"Question {i} does not have exactly 4 options.")
-   elif len(unique_options) != 4:
-          problems.append(f"Question {i} has duplicate options.")
-   elif not (0 <= correct_idx < 4):
-          problems.append(f"Question {i} has an invalid correct answer index.")
-   else:
-          good_questions.append(question)
-   return good_questions, problems
+def validate_quiz(questions, problem=None):
+    good_questions = []
+    problems = []
+
+    if not isinstance(questions, list):
+        return [], ["Quiz response is not a list of questions."]
+
+    for i, question in enumerate(questions, start=1):
+        if not isinstance(question, dict):
+            problems.append(f"Question {i} is not a valid object.")
+            continue
+
+        text = question.get("question")
+        options = question.get("options")
+        correct_idx = question.get("correct_index")
+
+        if not isinstance(text, str) or not text.strip():
+            problems.append(f"Question {i} has no question text.")
+            continue
+
+        if not isinstance(options, list) or len(options) != 4:
+            problems.append(
+                f"Question {i} does not have exactly 4 options."
+            )
+            continue
+
+        if not all(isinstance(opt, str) and opt.strip() for opt in options):
+            problems.append(f"Question {i} has an empty or invalid option.")
+            continue
+
+        unique_options = {opt.strip().lower() for opt in options}
+
+        if len(unique_options) != 4:
+            problems.append(f"Question {i} has duplicate options.")
+            continue
+        if (
+            not isinstance(correct_idx, int)
+            or isinstance(correct_idx, bool)
+            or not 0 <= correct_idx < 4
+        ):
+            problems.append(
+                f"Question {i} has an invalid correct answer index."
+            )
+            continue
+
+        question["explanation"] = question.get("explanation", "")
+        good_questions.append(question)
+
+    return good_questions, problems
 
 
 def grade_quiz(questions, answers):
     score = 0
     results = []
-    for a , b in zip(questions, answers):
-        correct_idx = a["correct_index"]
-        is_correct = (b == correct_idx)
+
+    for question, answer in zip(questions, answers):
+        correct_idx = question["correct_index"]
+        correct_answer = question["options"][correct_idx]
+
+        is_correct = answer == correct_answer
+
         if is_correct:
             score += 1
+
         results.append({
-            "question": a["question"],
-            "your_answer": b,
-            "correct_answer": correct_idx,
+            "question": question["question"],
+            "your_answer": answer,
+            "correct_answer": correct_answer,
             "is_correct": is_correct,
-            "explanation": a.get("explanation", "")
+            "explanation": question.get("explanation", "")
         })
-    return score, results
+
+    return results, score, len(questions)
 
 
 def friendly_error(error):
-    error_1 = ["429, quota or resource_exhausted","private, unlisted, permission, not found or 400"]
-    if error_1[0] :
-        str(error_1)[0].lower()
-        return "Too many requests. Wait a minute and try again."
-    elif error_1[1]:
-        str(error_1)[1].lower()
-        return "Couldn't read this video. Make sure it's a public YouTube video."
-    else:
-       return "Something went wrong: {error}" 
+    message = str(error).lower()
 
+    if any(word in message for word in [
+        "429", "quota", "resource_exhausted", "rate limit"
+    ]):
+        return "Gemini API limit reached. Please wait and try again."
 
+    if any(word in message for word in [
+        "403", "401", "api key", "permission", "unauthorized"
+    ]):
+        return "Gemini API key is invalid or does not have permission."
+
+    if any(word in message for word in [
+        "youtube", "video", "not found", "private", "unlisted"
+    ]):
+        return (
+            "Could not process this video. "
+            "Check that the YouTube video is public and accessible."
+        )
+
+    return f"Something went wrong: {error}"
 
 def summarise_log(log):
     total_calls = len(log)
     total_tokens = 0
-    total_seconds = 0
+    total_seconds = 0.0
+
     for entry in log:
-        total_tokens += (entry["input_tokens"] + entry["output_tokens"])
-        total_seconds += entry["seconds"]
-        total_seconds = round(total_seconds,1)
-        return total_calls,total_seconds,total_tokens
+        total_tokens += (
+            entry.get("input_tokens", 0)
+            + entry.get("output_tokens", 0)
+        )
+        total_seconds += entry.get("seconds", 0)
+
+    return total_calls, total_tokens, round(total_seconds, 2)

@@ -1,234 +1,379 @@
 import streamlit as st
-
-from gemini_client import extract_notes, get_client, make_flashcards, make_quiz
-from helpers import validate_quiz, youtube_id , summarise_log,friendly_error
 import pandas as pd
 
+from gemini_client import (
+    extract_notes,
+    get_client,
+    make_flashcards,
+    make_quiz
+)
 
-st.set_page_config(page_title="Lecture Lab", page_icon="🎓", layout="wide")
+from helpers import (
+    validate_quiz,
+    youtube_id,
+    summarise_log,
+    friendly_error,
+    grade_quiz
+)
+
+from config import LANGUAGES, LEVELS
+
+
+
+st.set_page_config(
+    page_title="LectureLab",
+    page_icon="🎓",
+    layout="wide"
+)
 def init_state():
-    init_default = {
-        "link":None,
-        "notes":None,
-        "cards":None,
-        "cards_pos":0,
-        "flipped":False,
-        "quiz":None,
-        "quiz_problems":[],
-        "quiz_submitted":False,
-        "log":[],
-
+    defaults = {
+        "link": "",
+        "notes": None,
+        "cards": None,
+        "card_pos": 0,
+        "flipped": False,
+        "quiz": None,
+        "quiz_problems": [],
+        "quiz_submitted": False,
+        "log": [],
+        "quiz_results": None
     }
-    for key , value in init_default.items():
+
+    for key, value in defaults.items():
         if key not in st.session_state:
-            st.session_state[key] = value.copy()
-client=get_client()
-ch1 = st.selectbox('Select language:', ['English', 'Hindi', 'Hinglish'])
-ch2 = st.selectbox('Select level:', ['Beginner', 'Intermediate', 'Advanced'])
-ch3 = st.slider('Select no. of flashcards:',min_value=5,max_value=20,default=10,step=1)
+            st.session_state[key] = value
+
 
 
 def reset_state():
-    init_default = {
-            "link":None,
-            "notes":None,
-            "cards":None,
-            "cards_pos":0,
-            "flipped":False,
-            "quiz":None,
-            "quiz_problems":[],
-            "quiz_submitted":False,
-            "log":[],
-    
-        }
-    for key , value in init_default.items():
-        st.session_state[key] = value.copy()
+    keys = [
+        "link", "notes", "cards", "card_pos", "flipped",
+        "quiz", "quiz_problems", "quiz_submitted",
+        "log", "quiz_results"
+    ]
+
+    for key in keys:
+        if key in st.session_state:
+            del st.session_state[key]
+
     st.rerun()
-video_button = st.button("NEW VIDEO")
-if video_button:
-    reset_state()
-
-def show_input_screen(client,level,language):
-    st.text_input("Enter the YouTube video URL:", key="link")
-    study_button = st.button("Build Study Kit")
-    if study_button:
-        if client == None:
-            st.error("API key missing. Add GEMINI_API_KEY to your .env file.")
-            st.stop()
-        id = youtube_id()
-        if id == None:
-            st.error("That doesn't look like a YouTube video link.")
-            st.stop()
-        clean_link = f"https://www.youtube.com/watch?v={id}"
-        st.session_state.link = clean_link
-        st.spinner("Watching the lecture...")
-        st.session_state.notes = extract_notes()
-        st.rerun()
-
-
-if st.session_state.notes == None:
-    show_input_screen(client,ch2,ch1)
-else:
-    left,right= st.columns(2)
-    with left:
-        st.video(st.session_state.link)
-    with right:
-        notes = st.session_state.notes
-        st.subheader(notes["title"])
-        st.write(notes["summary"])
-    tab_cards , tab_quiz , tab_usage = st.tabs(["Flashcards","Quiz","Usage"])
-
 
 def flip_card():
     st.session_state.flipped = not st.session_state.flipped
 
 def next_card():
-    st.session_state.cards_pos += 1
+    st.session_state.card_pos += 1
     st.session_state.flipped = False
 
-def show_flashcards(client,count,language):
-   if "cards" not in st.session_state:
-        st.session_state.cards = None
-   if "card_pos" not in st.session_state:
-        st.session_state.card_pos = 0
-   if "flipped" not in st.session_state:
-        st.session_state.flipped = False
 
-   cards = st.session_state.cards
+def previous_card():
+    st.session_state.card_pos -= 1
+    st.session_state.flipped = False
 
-    # Step 1: If cards is None, show the Generate button
-   if cards is None:
+def show_flashcards(client, count, language):
+    cards = st.session_state.cards
+
+    if cards is None:
         if st.button("Generate flashcards"):
-            with st.spinner("Generating flashcards..."):
-                st.session_state.cards = make_flashcards(
-                    client,
-                    st.session_state.notes,
-                    count,
-                    language,
-                    st.session_state.log,
-                )
-                st.session_state.card_pos = 0
-                st.session_state.flipped = False
-            st.rerun()
+            try:
+                with st.spinner("Generating flashcards..."):
+                    cards = make_flashcards(
+                        client,
+                        st.session_state.notes,
+                        count,
+                        language,
+                        st.session_state.log
+                    )
+
+                if not cards:
+                    st.warning("No flashcards were generated.")
+                else:
+                    st.session_state.cards = cards
+                    st.session_state.card_pos = 0
+                    st.session_state.flipped = False
+                    st.rerun()
+
+            except Exception as error:
+                st.error(friendly_error(error))
+
         return
 
-    # Step 2: Pick the card with modulo so it loops back after the last card
-   idx = st.session_state.card_pos % len(cards)
-   card = cards[idx]
+    if not cards:
+        st.warning("No flashcards are available.")
+        return
+    idx = st.session_state.card_pos % len(cards)
+    card = cards[idx]
 
-    # Step 3: Show the front or back depending on flipped
-   flipped = st.session_state.flipped
-   side = "ANSWER" if flipped else "QUESTION"
-   content = card["back"] if flipped else card["front"]
+    side = "ANSWER" if st.session_state.flipped else "QUESTION"
+    content = card["back"] if st.session_state.flipped else card["front"]
 
-   st.caption(f"Card {idx + 1} of {len(cards)} · {side}")
-   with st.container(border=True):
+    st.caption(f"Card {idx + 1} of {len(cards)} · {side}")
+
+    with st.container(border=True):
         st.markdown(f"### {content}")
 
-    # Step 4: Two buttons in a row with on_click callbacks
-   col1, col2 = st.columns(2)
-   col1.button("Flip", on_click=flip_card, use_container_width=True)
-   col2.button("Next", on_click=next_card, use_container_width=True)
-        
+    col1, col2, col3 = st.columns(3)
 
-def show_quiz_tab(client,count,language):    #show_quiz remaining
-    st.button("Generate Quiz")
-    Quiz_making = make_quiz(client,st.session_state.notes,count,language,st.session_state.log)
-    result = validate_quiz(Quiz_making)
-    quiz = validate_quiz()[0]
-    quiz_problems = validate_quiz()[1]
-    st.rerun()
-    if quiz_problems != []:
-        st.warning(f" len{st.session_state.quiz_problems} questions are dropped!!")
+    col1.button(
+        "Previous",
+        on_click=previous_card,
+        use_container_width=True
+    )
+
+    col2.button(
+        "Flip",
+        on_click=flip_card,
+        use_container_width=True
+    )
+
+    col3.button(
+        "Next",
+        on_click=next_card,
+        use_container_width=True
+    )
+
+def show_quiz_tab(client, count, language):
+    if st.session_state.quiz is None:
+        if st.button("Generate Quiz"):
+            try:
+                with st.spinner("Generating quiz..."):
+                    questions = make_quiz(
+                        client,
+                        st.session_state.notes,
+                        count,
+                        language,
+                        st.session_state.log
+                    )
+
+                valid_questions, problems = validate_quiz(questions)
+
+                st.session_state.quiz = valid_questions
+                st.session_state.quiz_problems = problems
+                st.session_state.quiz_submitted = False
+                st.session_state.quiz_results = None
+
+                st.rerun()
+
+            except Exception as error:
+                st.error(friendly_error(error))
+
+        return
+
     questions = st.session_state.quiz
+
+    if not questions:
+        st.warning("No valid quiz questions were generated.")
+        if st.session_state.quiz_problems:
+            st.write(st.session_state.quiz_problems)
+        return
+
+    if st.session_state.quiz_problems:
+        st.warning(
+            f"{len(st.session_state.quiz_problems)} question(s) were skipped."
+        )
     with st.form("quiz_form"):
-            for i, q in enumerate(questions):
-             st.markdown(f"**{i + 1}. {q['question']}**")
-             st.radio(
+        for i, question in enumerate(questions):
+            st.markdown(f"**{i + 1}. {question['question']}**")
+
+            st.radio(
                 label=f"Question {i + 1}",
-                options=q["options"],
+                options=question["options"],
                 index=None,
-                key=f"q_{i}",
-                
+                key=f"q_{i}"
             )
 
-             submitted = st.form_submit_button("Submit answers")
+        submitted = st.form_submit_button("Submit answers")
 
-    # 4. Mark quiz as submitted
     if submitted:
-        st.session_state.quiz_submitted = True
+        answers = [
+            st.session_state.get(f"q_{i}")
+            for i in range(len(questions))
+        ]
+    results, score, total = grade_quiz(questions, answers)
 
-    # 5 & 6. Grade answers, display per-question feedback, and show overall metric
+    st.session_state.quiz_results = {
+            "results": results,
+            "score": score,
+            "total": total
+        }
+    st.session_state.quiz_submitted = True
     if st.session_state.quiz_submitted:
-        user_answers = [st.session_state.get(f"q_{i}") for i in range(len(questions))]
-        results, score, total = grade_quiz(questions, user_answers)
+        result_data = st.session_state.quiz_results
 
-        for i, res in enumerate(results):
-            if res["is_correct"]:
-                st.success(f"**Q{i + 1}: Correct!**")
+        for i, result in enumerate(result_data["results"]):
+            if result["is_correct"]:
+                st.success(f"Question {i + 1}: Correct!")
             else:
                 st.error(
-                    f"**Q{i + 1}: Wrong.** Correct answer: **{res['correct_answer']}**\n\n"
-                    f"{res['explanation']}"
+                    f"Question {i + 1}: Incorrect. "
+                    f"Correct answer: {result['correct_answer']}"
                 )
 
-        pct = round((score / total) * 100) if total else 0
-        st.metric(label="Score", value=f"{score} / {total} · {pct}%")
+            if result["explanation"]:
+                st.caption(result["explanation"])
 
-        # 7. Reset submission state and clear all radio keys on Retake
+        score = result_data["score"]
+        total = result_data["total"]
+        percentage = round(score / total * 100) if total else 0
+
+        st.metric(
+            "Your score",
+            f"{score} / {total} · {percentage}%"
+        )
+
         if st.button("Retake quiz"):
-            st.session_state.quiz_submitted = False
             for i in range(len(questions)):
                 st.session_state.pop(f"q_{i}", None)
+
+            st.session_state.quiz_submitted = False
+            st.session_state.quiz_results = None
             st.rerun()
-
-
-
-try:
-    pass
-except Exception as e:
-    st.error(friendly_error(e))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def show_usage_tab():
     if not st.session_state.log:
-        st.info('No AI calls yet..')
-    total_calls , total_tokens , total_seconds = summarise_log(st.session_state.log)
-    col1 , col2 , col3 = st.columns(3)
-    st.subheader("Use of API and details")
-    with col1 :
-        st.metric( "API calls",total_calls)
-    with col2:
-        st.metric("Total tokens",total_tokens)
-    with col3:
-        st.metric("Total seconds",total_seconds)
-    st.dataframe(pd.DataFrame(st.session_state.log),use_container_width=True)
+        st.info("No AI calls yet.")
+        return
+
+    total_calls, total_tokens, total_seconds = summarise_log(
+        st.session_state.log
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("API calls", total_calls)
+    col2.metric("Total tokens", total_tokens)
+    col3.metric("Total seconds", total_seconds)
+
+    st.subheader("API usage details")
+    st.dataframe(
+        pd.DataFrame(st.session_state.log),
+        use_container_width=True
+    )
+
+def main():
+    init_state()
+
+    st.title("🎓 LectureLab")
+    st.write("Convert YouTube lectures into notes, flashcards, and quizzes.")
+
+    client = get_client()
+
+    if client is None:
+        st.error(
+            "Gemini API key missing. Add GEMINI_API_KEY to your .env file."
+        )
+        st.stop()
+
+    with st.sidebar:
+        st.header("Study preferences")
+
+        language = st.selectbox(
+            "Select language",
+            LANGUAGES
+        )
+
+        level = st.selectbox(
+            "Select difficulty level",
+            LEVELS
+        )
+
+        card_count = st.slider(
+            "Number of flashcards",
+            min_value=5,
+            max_value=20,
+            value=10
+        )
+
+        quiz_count = st.slider(
+            "Number of quiz questions",
+            min_value=5,
+            max_value=20,
+            value=10
+        )
+
+        if st.button("NEW VIDEO"):
+            reset_state()
+        if st.session_state.notes is None:
+         st.subheader("Enter a YouTube lecture")
+
+        url = st.text_input(
+            "YouTube video URL",
+            key="link"
+        )
+
+        if st.button("Build Study Kit"):
+            video_id = youtube_id(url)
+
+            if not video_id:
+                st.error("Please enter a valid YouTube video URL.")
+                st.stop()
+
+            clean_url = f"https://www.youtube.com/watch?v={video_id}"
+            st.session_state.link = clean_url
+
+            try:
+                with st.spinner("Analyzing your lecture..."):
+                    st.session_state.notes = extract_notes(
+                        client,
+                        clean_url,
+                        level,
+                        language,
+                        st.session_state.log
+                    )
+
+                st.rerun()
+
+            except Exception as error:
+                st.error(friendly_error(error))
+
+        st.stop()
+    left, right = st.columns(2)
+
+    with left:
+        st.video(st.session_state.link)
+
+    with right:
+        notes = st.session_state.notes
+
+        st.subheader(notes.get("title", "Lecture Notes"))
+        st.write(notes.get("summary", ""))
+
+    st.divider()
+    tab_notes, tab_cards, tab_quiz, tab_usage = st.tabs([
+        "Notes",
+        "Flashcards",
+        "Quiz",
+        "Usage"
+    ])
+
+    with tab_notes:
+        st.header("Lecture Notes")
+
+        for chapter in st.session_state.notes.get("chapters", []):
+            st.subheader(
+                f"{chapter.get('start', '')} — {chapter.get('heading', '')}"
+            )
+
+            for point in chapter.get("key_points", []):
+                st.write(f"• {point}")
+
+        st.subheader("Key Terms")
+
+        for term in st.session_state.notes.get("key_terms", []):
+            st.markdown(
+                f"**{term.get('term', '')}:** "
+                f"{term.get('definition', '')}"
+            )
+
+    with tab_cards:
+        show_flashcards(client, card_count, language)
+
+    with tab_quiz:
+        show_quiz_tab(client, quiz_count, language)
+
+    with tab_usage:
+        show_usage_tab()
 
 
-
-
-
-
+if __name__ == "__main__":
+    main()
 

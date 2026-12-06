@@ -1,70 +1,151 @@
-Model = "gemini-3.8-flash"
-Languages = ["English","Hindi", "Hinglish"]
-Levels= ["Beginner", "Intermediate", "Advanced"]
+MODEL = "gemini-3.8-flash"
+LANGUAGES = ["English","Hindi", "Hinglish"]
+LEVELS= ["Beginner", "Intermediate", "Advanced"]
 
 def prompt():
-    prompt = """• Use both what is said and what is shown (slides, code, whiteboard),
-                    • Split the video into chapters in time order, with the real start time as MM:SS or HH:MM:SS,
-                    • Write 3–6 short key points per chapter,
-                    • List key terms with a one-line definition,
-                    • Write for a {level} audience in {language},
-                    • Include only what is in the video"""
+    prompt = f"""
+You are an expert lecture note maker.
+
+Create structured study notes from the YouTube lecture.
+
+Instructions:
+- Use information spoken in the video and visible on screen.
+- Divide the lecture into chapters in time order.
+- Include the real chapter start time in MM:SS or HH:MM:SS format.
+- Write 3-6 short key points per chapter.
+- Include important terms with one-line definitions.
+- Write for a {LEVELS} audience.
+- Use {LANGUAGES}.
+- Do not invent information that is not present in the video.
+
+Return valid JSON matching the requested schema.
+"""
+    return prompt
 
 def NOTES_SCHEMA():
-    notes={
-
-    
-    "title": "Python Lists",
-    "summary": "Covers creating lists, indexing and slicing.",
-    "chapters": [
-    {"start": "00:00", "heading": "What is a list?", "key_points": ["...", "..."]}
-    ],
-    "key_terms": {
-            "type": "array",
-            "items": {
-            "type": "object",
-            "properties": {
-            "term": {"type": "string"},
-            "definition": {"type": "string"}
+    return {
+        "type": "OBJECT",
+        "properties": {
+            "title": {"type": "STRING"},
+            "summary": {"type": "STRING"},
+            "chapters": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "start": {"type": "STRING"},
+                        "heading": {"type": "STRING"},
+                        "key_points": {
+                            "type": "ARRAY",
+                            "items": {"type": "STRING"}
+                        }
+                    },
+                    "required": ["start", "heading", "key_points"]
+                }
             },
-            "required": ["term", "definition"]
+            "key_terms": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "term": {"type": "STRING"},
+                        "definition": {"type": "STRING"}
+                    },
+                    "required": ["term", "definition"]
+                }
             }
-            }
-
+        },
+        "required": ["title", "summary", "chapters", "key_terms"]
     }
 
 
-def NOTES_PROMPT():
-    level = input("Enter the level of the audience (Beginner, Intermediate, Advanced): ")
-    language = input("Enter the language of the audience(English/Hindi/Hinglish): ")
-    prompt()
+
+    
+    
+
+def NOTES_PROMPT(LEVELS,LANGUAGES):
+    return prompt(LEVELS, LANGUAGES)
+
 
 
 def Flashcard_schema():
-    {"cards": [
-{"front": "Are lists mutable?", "back": "Yes, they can be changed."}
-]}
+    return {
+        "type": "OBJECT",
+        "properties": {
+            "cards": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "front": {"type": "STRING"},
+                        "back": {"type": "STRING"}
+                    },
+                    "required": ["front", "back"]
+                }
+            }
+        },
+        "required": ["cards"]
+    }
 
+def Flashcard_prompt(notes,count,LANGUAGES):
+    return f"""
+Create exactly {count} useful flashcards from these lecture notes.
 
-def Flashcard_prompt():
-    count = input("Enter the number of flashcards you want to generate (5-20): ")
-    language = input("Enter the language of the audience(English/Hindi/Hinglish): ")
-    notes = input("Enter the notes from which to generate flashcards: ")
-    prompt = { [ {"front": "It is a short question based on the notes", "back": "It is a 2-line answer in {language} , with a count of {count} from {notes}"}] }
+Language: {LANGUAGES}
 
+Rules:
+- Front: one short question.
+- Back: a clear answer in 1-3 sentences.
+- Cover important concepts, definitions, and examples.
+- Do not repeat questions.
+- Do not add information that is not in the notes.
+
+Lecture notes:
+{notes}
+"""
 
 def Quiz_Schema():
-    {"questions": [
-{
-"question": "What does my_list[-1] return?",
-"options": ["First item", "Last item", "An error", "Length"],
-"correct_index": 1,
-"explanation": "Negative indexes count from the end."
-}
-]}
+    return {
+        "type": "OBJECT",
+        "properties": {
+            "questions": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "question": {"type": "STRING"},
+                        "options": {
+                            "type": "ARRAY",
+                            "items": {"type": "STRING"}
+                        },
+                        "correct_index": {"type": "INTEGER"},
+                        "explanation": {"type": "STRING"}
+                    },
+                    "required": [
+                        "question",
+                        "options",
+                        "correct_index",
+                        "explanation"
+                    ]
+                }
+            }
+        },
+        "required": ["questions"]
+    }
+def Quiz_prompt(notes,count,LANGUAGES):
+    return f"""
+Create exactly {count} multiple-choice questions from these lecture notes.
 
-def Quiz_prompt():
-    count = input("Enter the number of quiz questions you want to generate (5-20): ")
-    language = input("Enter the language of the audience(English/Hindi/Hinglish): ")
-    notes = input("Enter the notes from which to generate quiz questions: ")
-    prompt = { [ {"question": "It is a short question based on the notes", "options": ["Option 1", "Option 2", "Option 3", "Option 4"], "correct_index": 0, "explanation": "It is a short explanation of 1-2 lines in {language} , with a count of {count} from {notes}"}] }
+Language: {LANGUAGES}
+
+Rules:
+- Each question must have exactly 4 different options.
+- Only one option must be correct.
+- correct_index must be 0, 1, 2, or 3.
+- Include a short explanation for the correct answer.
+- Avoid repeated questions.
+- Do not use information outside the notes.
+
+Lecture notes:
+{notes}
+"""

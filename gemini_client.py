@@ -1,130 +1,165 @@
 
 
 import os
+import json
+import time
+
 from dotenv import load_dotenv
 from google import genai
-from config import NOTES_SCHEMA, Flashcard_schema, Model, Quiz_prompt, prompt,Quiz_Schema
-import time
-import json
-from config import NOTES_PROMPT
-from config import Flashcard_prompt
+from google.genai import types
+
+from config import (
+    MODEL,
+    NOTES_SCHEMA,
+    NOTES_PROMPT,
+    Flashcard_schema,
+    Flashcard_prompt,
+    Quiz_Schema,
+    Quiz_prompt
+)
+
 
 def get_client():
-    # Load environment variables
     load_dotenv()
 
-    # Read API key
-    key = os.getenv("GEMINI_API_KEY")
+    api_key = os.getenv("GEMINI_API_KEY")
 
-    # Check API key
-    if not key:
-        print("GEMINI_API_KEY not found in .env file.")
+    if not api_key:
         return None
 
-    # Create Gemini client
-    client = genai.Client(api_key=key)
+    return genai.Client(api_key=api_key)
 
-    return client
+def call_gemini(client, contents, log, step, schema=None):
+    if client is None:
+        raise ValueError("Gemini client is not configured.")
+
+    start_time = time.time()
+
+    config = types.GenerateContentConfig(
+        temperature=0.3,
+        max_output_tokens=8192
+    )
+
+    if schema:
+        config.response_mime_type = "application/json"
+        config.response_schema = schema
+
+    response = client.models.generate_content(
+        model=MODEL,
+        contents=contents,
+        config=config
+    )
+
+    elapsed = round(time.time() - start_time, 2)
+    usage = getattr(response, "usage_metadata", None)
+
+    input_tokens = getattr(usage, "prompt_token_count", 0) or 0
+    output_tokens = getattr(usage, "candidates_token_count", 0) or 0
+
+    log.append({
+        "step": step,
+        "seconds": elapsed,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens
+    })
+
+    result_text = response.text
+
+    if not result_text:
+        raise ValueError("Gemini returned an empty response.")
+    if schema:
+        try:
+            return json.loads(result_text)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                "Gemini returned invalid JSON."
+            ) from error
+
+    return result_text
 
 
 def summarize_youtube_video(video_url):
     client = get_client()
 
     if client is None:
-        return None
-
-    try:
-        print("Gemini is processing your video...")
-
-        interaction = client.interactions.create(
-            model=Model,
-            input=[
-                {
-                    "type": "text",
-                    "text": "Please summarize the video in exactly 3 sentences."
-                },
-                {
-                    "type": "video",
-                    "uri": video_url
-                }
-            ]
+        raise ValueError(
+            "GEMINI_API_KEY not found. Add it to your .env file."
         )
 
-        return interaction.output_text
+    contents = types.Content(
+        parts=[
+            types.Part(
+                file_data=types.FileData(file_uri=video_url)
+            ),
+            types.Part(
+                text="Summarize this public YouTube video in exactly 3 sentences."
+            )
+        ]
+    )
 
-    except Exception as e:
-        print(f"Error while processing video: {e}")
-        return None
+    return call_gemini(
+        client=client,
+        contents=contents,
+        log=[],
+        step="video_test"
+    )
 
-
-def video_part():
-    Input = input("Enter the YouTube video URL: ")
-    dict = {
-        "type": "video",
-        "uri": Input
-    }
-    return dict
-
-def call_gemini(client,contents,log,step,schema):
-    start_time = time.time()
-    if schema:
-        # interaction = client.interactions.create(
-        #     model=Model,
-        #     input=[
-        #         {"type": "text", "text": contents},
-        #         {"type": "json_schema", "schema": schema}
-        #     ]
-        # )
-        interaction = client.interactions.create(
-        model=Model,
-        input=contents,
-        response_format={
-        "type": "text",
-        "mime_type": "application/json",
-        "schema": schema
-        },
-        )
-    if not schema:
-        interaction = client.interactions.create(
-            model=Model,
-            input=contents
-        )
-    log = {"step": "notes",
-           "seconds": round(time.time() - start_time, 2),
-           "input_tokens":interaction.usage.total_input_tokens,
-           "output_tokens":interaction.usage.total_output_tokens
-           }
-    if schema ==1:
-        return json.loads(interaction.output_text)
-    else:
-        return interaction.output_text
+def video_part(url):
+    return types.Part(
+        file_data=types.FileData(file_uri=url)
+    )
 
 
 
-def extract_notes(client,url,level,language,log):
-    # contents = [
-    #     {"type": "text", "text": f"Please summarize the video in 3 sentences for a {level} audience in {language}."},
-    #     {"type": "video", "uri": url}
-    # ]
-    # schema = NOTES_SCHEMA()
-    # log = {}
-    # step = "notes"
-    # notes = call_gemini(client,contents,log,step,schema)
-    # return notes
-    NOTES_PROMPT()
-    input = [ video_part(), {"type": "text", "text":prompt()}] 
-    return call_gemini(client,input,log,"notes",NOTES_SCHEMA())
+def extract_notes(client, url, level, language, log):
+    contents = types.Content(
+        parts=[
+            video_part(url),
+            types.Part(
+                text=NOTES_PROMPT(level, language)
+            )
+        ]
+    )
+
+    return call_gemini(
+        client=client,
+        contents=contents,
+        log=log,
+        step="notes",
+        schema=NOTES_SCHEMA()
+    )
+def make_flashcards(client, notes, count, language, log):
+    notes_text = json.dumps(notes, ensure_ascii=False)
+
+    result = call_gemini(
+        client=client,
+        contents=Flashcard_prompt(
+            notes_text,
+            count,
+            language
+        ),
+        log=log,
+        step="flashcards",
+        schema=Flashcard_schema()
+    )
+
+    return result.get("cards", [])
 
 
-def make_flashcards(client,notes,count,language,log):
-    notes = json.dumps(notes)
-    Flashcard_prompt()
-    result = call_gemini(client,prompt(notes,count,language),log=log,step="flashcards",schema=Flashcard_schema())     #check here once
-    return result["cards"]
+def make_quiz(client, notes, count, language, log):
+    notes_text = json.dumps(notes, ensure_ascii=False)
 
+    result = call_gemini(
+        client=client,
+        contents=Quiz_prompt(
+            notes_text,
+            count,
+            language
+        ),
+        log=log,
+        step="quiz",
+        schema=Quiz_Schema()
+    )
 
-def make_quiz(client,notes,count,language,log):
-    notes = json.dumps(notes)
-    Quiz_prompt()
-    result = call_gemini(client,prompt(notes,count,language),log=log,step="quiz",schema=Quiz_Schema())
-    return result["questions"]
+    return result.get("questions", [])
+

@@ -1,16 +1,21 @@
-
 from gemini_client import summarize_youtube_video
 
-# Replace this with your public YouTube lecture URL
-video_url = "https://www.youtube.com/watch?v=4IjQ0kw1rdk&t=32s"
 
-print("\nStarting LectureLab Phase 1...\n")
+VIDEO_URL = "https://www.youtube.com/watch?v=9hE5-98ZeCg"
 
-summary = summarize_youtube_video(video_url)
 
-if summary:
-    print("\n========== VIDEO SUMMARY ==========\n")
-    print(summary)
-    print("\n===================================")
-else:
-    print("Video summarization failed.")
+def main():
+    try:
+        print("Testing Gemini YouTube video processing...")
+
+        summary = summarize_youtube_video(VIDEO_URL)
+
+        print("\nVideo summary:")
+        print(summary)
+
+    except Exception as error:
+        print(f"\nTest failed: {error}")
+
+
+if __name__ == "__main__":
+    main()
