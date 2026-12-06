@@ -7,7 +7,7 @@ from gemini_client import (
     make_flashcards,
     make_quiz
 )
-from dotenv import load_dotenv
+
 from helpers import (
     validate_quiz,
     youtube_id,
