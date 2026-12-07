@@ -1,5 +1,4 @@
 
-
 import os
 import json
 import time
@@ -19,83 +18,180 @@ from config import (
 )
 
 
+# ==========================================
+# 1. CREATE GEMINI CLIENT
+# ==========================================
+
 def get_client():
+
     load_dotenv()
 
     api_key = os.getenv("GEMINI_API_KEY")
 
+    # Support Streamlit Cloud Secrets.
     if not api_key:
-        return None
+        try:
+            import streamlit as st
+            api_key = st.secrets.get("GEMINI_API_KEY")
+        except Exception:
+            api_key = None
 
-    return genai.Client(api_key=api_key)
+    if not api_key:
+        raise ValueError(
+            "GEMINI_API_KEY is missing. "
+            "Add it to Streamlit Secrets."
+        )
 
-def call_gemini(client, contents, log, step, schema=None):
+    # CHANGED: Explicitly select v1beta.
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            api_version="v1beta"
+        )
+    )
+
+
+# ==========================================
+# 2. HANDLE SCHEMAS
+# ==========================================
+
+def get_schema(schema):
+
+    if callable(schema):
+        return schema()
+
+    return schema
+
+
+# ==========================================
+# 3. COMMON GEMINI API CALL
+# ==========================================
+
+def call_gemini(
+    client,
+    contents,
+    log,
+    step,
+    schema=None
+):
+
     if client is None:
         raise ValueError("Gemini client is not configured.")
 
     start_time = time.time()
 
-    config = types.GenerateContentConfig(
-        temperature=0.3,
-        max_output_tokens=8192
-    )
+    try:
 
-    if schema:
-        config.response_mime_type = "application/json"
-        config.response_schema = schema
+        request = {
+            "model": MODEL,
+            "input": contents,
+            "timeout": 600
+        }
 
-    response = client.models.generate_content(
-        model=MODEL,
-        contents=contents,
-        config=config
-    )
+        # CHANGED: Correct Interactions API JSON format.
+        if schema is not None:
 
-    elapsed = round(time.time() - start_time, 2)
-    usage = getattr(response, "usage_metadata", None)
+            request["response_format"] = {
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": get_schema(schema)
+            }
 
-    input_tokens = getattr(usage, "prompt_token_count", 0) or 0
-    output_tokens = getattr(usage, "candidates_token_count", 0) or 0
+        response = client.interactions.create(**request)
 
-    log.append({
-        "step": step,
-        "seconds": elapsed,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens
-    })
+        result_text = response.output_text
 
-    result_text = response.text
-
-    if not result_text:
-        raise ValueError("Gemini returned an empty response.")
-    if schema:
-        try:
-            return json.loads(result_text)
-        except json.JSONDecodeError as error:
+        if not result_text:
             raise ValueError(
-                "Gemini returned invalid JSON."
-            ) from error
+                "Gemini returned an empty response."
+            )
 
-    return result_text
+        elapsed = round(time.time() - start_time, 2)
 
+        # CHANGED: Safely read available usage information.
+        usage = getattr(response, "usage", None)
+
+        input_tokens = getattr(
+            usage, "input_tokens", 0
+        ) or 0
+
+        output_tokens = getattr(
+            usage, "output_tokens", 0
+        ) or 0
+
+        log.append({
+            "step": step,
+            "seconds": elapsed,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens
+        })
+
+        if schema is not None:
+
+            try:
+                result = json.loads(result_text)
+
+            except json.JSONDecodeError as error:
+                raise ValueError(
+                    f"Invalid JSON returned for {step}."
+                ) from error
+
+            if not isinstance(result, dict):
+                raise ValueError(
+                    f"Invalid structured response for {step}."
+                )
+
+            return result
+
+        return result_text.strip()
+
+    except Exception as error:
+
+        elapsed = round(time.time() - start_time, 2)
+
+        log.append({
+            "step": step,
+            "seconds": elapsed,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "error": str(error)
+        })
+
+        raise
+
+
+# ==========================================
+# 4. YOUTUBE VIDEO INPUT
+# ==========================================
+
+def video_part(url):
+
+    # CHANGED: Correct Interactions API video input.
+    return {
+        "type": "video",
+        "uri": url,
+        "mime_type": "video/mp4"
+    }
+
+
+# ==========================================
+# 5. TEST VIDEO
+# ==========================================
 
 def summarize_youtube_video(video_url):
+
     client = get_client()
 
-    if client is None:
-        raise ValueError(
-            "GEMINI_API_KEY not found. Add it to your .env file."
-        )
-
-    contents = types.Content(
-        parts=[
-            types.Part(
-                file_data=types.FileData(file_uri=video_url)
-            ),
-            types.Part(
-                text="Summarize this public YouTube video in exactly 3 sentences."
+    contents = [
+        video_part(video_url),
+        {
+            "type": "text",
+            "text": (
+                "Summarize this public YouTube video "
+                "in exactly three sentences."
             )
-        ]
-    )
+        }
+    ]
 
     return call_gemini(
         client=client,
@@ -104,62 +200,114 @@ def summarize_youtube_video(video_url):
         step="video_test"
     )
 
-def video_part(url):
-    return types.Part(
-        file_data=types.FileData(file_uri=url)
+
+# ==========================================
+# 6. GENERATE NOTES
+# ==========================================
+
+def extract_notes(
+    client,
+    url,
+    level,
+    language,
+    log
+):
+
+    text_prompt = NOTES_PROMPT(
+        level,
+        language
     )
 
-
-
-def extract_notes(client, url, level, language, log):
-    contents = types.Content(
-        parts=[
-            video_part(url),
-            types.Part(
-                text=NOTES_PROMPT(level, language)
-            )
-        ]
-    )
+    contents = [
+        video_part(url),
+        {
+            "type": "text",
+            "text": text_prompt
+        }
+    ]
 
     return call_gemini(
         client=client,
         contents=contents,
         log=log,
         step="notes",
-        schema=NOTES_SCHEMA()
+        schema=NOTES_SCHEMA
     )
-def make_flashcards(client, notes, count, language, log):
-    notes_text = json.dumps(notes, ensure_ascii=False)
+
+
+# ==========================================
+# 7. GENERATE FLASHCARDS
+# ==========================================
+
+def make_flashcards(
+    client,
+    notes,
+    count,
+    language,
+    log
+):
+
+    notes_text = json.dumps(
+        notes,
+        ensure_ascii=False
+    )
+
+    prompt_text = Flashcard_prompt(
+        notes_text,
+        count,
+        language
+    )
 
     result = call_gemini(
         client=client,
-        contents=Flashcard_prompt(
-            notes_text,
-            count,
-            language
-        ),
+        contents=prompt_text,
         log=log,
         step="flashcards",
-        schema=Flashcard_schema()
+        schema=Flashcard_schema
     )
 
-    return result.get("cards", [])
+    cards = result.get("cards", [])
+
+    if not isinstance(cards, list):
+        raise ValueError("Invalid flashcard response.")
+
+    return cards
 
 
-def make_quiz(client, notes, count, language, log):
-    notes_text = json.dumps(notes, ensure_ascii=False)
+# ==========================================
+# 8. GENERATE QUIZ
+# ==========================================
+
+def make_quiz(
+    client,
+    notes,
+    count,
+    language,
+    log
+):
+
+    notes_text = json.dumps(
+        notes,
+        ensure_ascii=False
+    )
+
+    prompt_text = Quiz_prompt(
+        notes_text,
+        count,
+        language
+    )
 
     result = call_gemini(
         client=client,
-        contents=Quiz_prompt(
-            notes_text,
-            count,
-            language
-        ),
+        contents=prompt_text,
         log=log,
         step="quiz",
-        schema=Quiz_Schema()
+        schema=Quiz_Schema
     )
 
-    return result.get("questions", [])
+    questions = result.get("questions", [])
 
+    if not isinstance(questions, list):
+        raise ValueError("Invalid quiz response.")
+
+    return questions
