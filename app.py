@@ -297,7 +297,7 @@ def main():
 
         url = st.text_input(
             "YouTube video URL",
-            key="link"
+            key="url_input"
         )
 
         if st.button("Build Study Kit"):
