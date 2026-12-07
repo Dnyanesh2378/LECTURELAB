@@ -195,20 +195,20 @@ def friendly_error(error):
 def summarise_log(log):
 
     total_calls = len(log)
-    total_tokens = 0
-    total_seconds = 0.0
 
-    for entry in log:
+    total_tokens = sum(
+        (item.get("input_tokens", 0) or 0) +
+        (item.get("output_tokens", 0) or 0)
+        for item in log
+    )
 
-        total_tokens += (
-            entry.get("input_tokens", 0)
-            + entry.get("output_tokens", 0)
-        )
-
-        total_seconds += entry.get("seconds", 0)
+    total_seconds = sum(
+        item.get("seconds", 0) or 0
+        for item in log
+    )
 
     return (
         total_calls,
-        round(total_seconds, 2),
-        total_tokens
+        total_tokens,
+        round(total_seconds, 2)
     )

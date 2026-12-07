@@ -110,15 +110,15 @@ def call_gemini(
 
         
         usage = getattr(response, "usage", None)
-
         input_tokens = getattr(
-            usage, "input_tokens", 0
+        usage, "total_input_tokens", 0
         ) or 0
 
         output_tokens = getattr(
-            usage, "output_tokens", 0
+        usage, "total_output_tokens", 0
         ) or 0
 
+        
         log.append({
             "step": step,
             "seconds": elapsed,
