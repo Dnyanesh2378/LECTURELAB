@@ -2,7 +2,7 @@ MODEL = "gemini-3.8-flash"
 LANGUAGES = ["English","Hindi", "Hinglish"]
 LEVELS= ["Beginner", "Intermediate", "Advanced"]
 
-def prompt():
+def prompt(LEVELS="Beginner",LANGUAGES="English"):  
     prompt = f"""
 You are an expert lecture note maker.
 

@@ -46,13 +46,13 @@ def init_state():
 
 
 def reset_state():
-    keys = [
-        "link", "notes", "cards", "card_pos", "flipped",
+    reset_keys = [
+        "link","url_input", "notes", "cards", "card_pos", "flipped",
         "quiz", "quiz_problems", "quiz_submitted",
         "log", "quiz_results"
     ]
 
-    for key in keys:
+    for key in reset_keys:
         if key in st.session_state:
             del st.session_state[key]
 
@@ -290,8 +290,8 @@ def main():
             value=10
         )
 
-        if st.button("NEW VIDEO"):
-            reset_state()
+        
+        st.button("NEW VIDEO",on_click=reset_state,use_container_width=True)
         if st.session_state.notes is None:
          st.subheader("Enter a YouTube lecture")
 
