@@ -3,8 +3,8 @@
 # LECTURELAB CONFIGURATION
 # ==========================================
 
-# CHANGED: Keep the model name in one place.
-MODEL = "gemini-3.8-flash"
+
+MODEL = "gemini-3.5-flash-lite"
 
 LANGUAGES = ["English", "Hindi", "Hinglish"]
 
@@ -15,7 +15,7 @@ LEVELS = ["Beginner", "Intermediate", "Advanced"]
 # NOTES PROMPT
 # ==========================================
 
-# CHANGED: Use level and language as parameters.
+
 def prompt(level="Beginner", language="English"):
 
     return f"""
@@ -147,7 +147,7 @@ def Flashcard_schema():
 # FLASHCARD PROMPT
 # ==========================================
 
-# CHANGED: Consistent parameter names.
+
 def Flashcard_prompt(notes, count, language):
 
     return f"""
@@ -223,7 +223,7 @@ def Quiz_Schema():
 # QUIZ PROMPT
 # ==========================================
 
-# CHANGED: Consistent parameter names.
+
 def Quiz_prompt(notes, count, language):
 
     return f"""

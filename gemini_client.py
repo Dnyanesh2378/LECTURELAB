@@ -28,7 +28,7 @@ def get_client():
 
     api_key = os.getenv("GEMINI_API_KEY")
 
-    # Support Streamlit Cloud Secrets.
+    
     if not api_key:
         try:
             import streamlit as st
@@ -42,7 +42,7 @@ def get_client():
             "Add it to Streamlit Secrets."
         )
 
-    # CHANGED: Explicitly select v1beta.
+    
     return genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(
@@ -88,7 +88,7 @@ def call_gemini(
             "timeout": 600
         }
 
-        # CHANGED: Correct Interactions API JSON format.
+        
         if schema is not None:
 
             request["response_format"] = {
@@ -108,7 +108,7 @@ def call_gemini(
 
         elapsed = round(time.time() - start_time, 2)
 
-        # CHANGED: Safely read available usage information.
+        
         usage = getattr(response, "usage", None)
 
         input_tokens = getattr(
@@ -166,7 +166,7 @@ def call_gemini(
 
 def video_part(url):
 
-    # CHANGED: Correct Interactions API video input.
+    
     return {
         "type": "video",
         "uri": url,

@@ -29,8 +29,44 @@ st.set_page_config(
     page_icon="🎓",
     layout="wide"
 )
+# ==========================================
+# BACKGROUND IMAGE
+# ==========================================
+import base64
 
+def get_base64_image(image_path):
+    with open(image_path, "rb") as image_file:
+        return base64.b64encode(image_file.read()).decode()
 
+background = get_base64_image("assets/study_background.jpg")
+
+st.markdown(f"""
+<style>
+
+.stApp {{
+    background:
+        linear-gradient(
+            rgba(10, 20, 40, 0.72),
+            rgba(10, 20, 40, 0.85)
+        ),
+        url("data:image/jpeg;base64,{background}");
+
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+}}
+
+[data-testid="stSidebar"] {{
+    background-color: #101D35;
+}}
+
+h1, h2, h3 {{
+    color: #F2B66D !important;
+}}
+
+</style>
+""", unsafe_allow_html=True)
 # ==========================================
 # SESSION STATE
 # ==========================================
@@ -267,7 +303,7 @@ def show_quiz_tab(client, count, language):
             "question(s) were skipped."
         )
 
-    # CHANGED: Show the quiz form.
+    
     with st.form("quiz_form"):
 
         for i, question in enumerate(questions):
@@ -287,7 +323,7 @@ def show_quiz_tab(client, count, language):
             "Submit Answers"
         )
 
-    # CHANGED: Grade only after submission.
+    
     if submitted:
 
         selected_answers = [
@@ -310,7 +346,7 @@ def show_quiz_tab(client, count, language):
                     question["options"].index(selected)
                 )
 
-        # CHANGED: Helper returns score first, then results.
+        
         score, results = grade_quiz(
             questions,
             answers
@@ -324,7 +360,7 @@ def show_quiz_tab(client, count, language):
 
         st.session_state.quiz_submitted = True
 
-    # Display results only after submission.
+    
     if st.session_state.quiz_submitted:
 
         result_data = st.session_state.quiz_results
@@ -376,8 +412,6 @@ def show_usage_tab():
         st.info("No AI calls yet.")
         return
 
-    # CHANGED: Correct helper return order:
-    # calls, seconds, tokens.
     total_calls, total_tokens, total_seconds = (
         summarise_log(st.session_state.log)
     )
@@ -411,7 +445,6 @@ def main():
         "flashcards and quizzes with AI."
     )
 
-    # CHANGED: Handle missing API key safely.
     try:
         client = get_client()
 
@@ -468,7 +501,7 @@ def main():
     # VIDEO INPUT SCREEN
     # ======================================
 
-    # CHANGED: Keep input screen outside sidebar.
+    
     if st.session_state.notes is None:
 
         st.subheader("Enter a YouTube Lecture")
@@ -547,7 +580,7 @@ def main():
                     f"{friendly_error(error)}"
                 )
 
-        # CHANGED: Stop only on the input screen.
+        
         st.stop()
 
     # ======================================
